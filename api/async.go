@@ -328,9 +328,8 @@ func buildAsyncRuntime(ctx context.Context, config renderapi.Config) (*asyncRunt
 		workerContext, workerCancel := context.WithCancel(context.Background())
 		workerDone := make(chan error, 1)
 		go func() {
-			workerErr := worker.Run(workerContext)
-			reportWorkerStop(operations, "latex-pdf", workerErr)
-			workerDone <- workerErr
+			runPDFWorker(workerContext, operations, "latex-pdf", 2*time.Second, worker.Run)
+			workerDone <- nil
 		}()
 		runtime.workerCancel = workerCancel
 		runtime.workerDone = workerDone
@@ -383,9 +382,8 @@ func buildAsyncRuntime(ctx context.Context, config renderapi.Config) (*asyncRunt
 		workerContext, workerCancel := context.WithCancel(context.Background())
 		workerDone := make(chan error, 1)
 		go func() {
-			workerErr := worker.Run(workerContext)
-			reportWorkerStop(operations, "typst-pdf", workerErr)
-			workerDone <- workerErr
+			runPDFWorker(workerContext, operations, "typst-pdf", 2*time.Second, worker.Run)
+			workerDone <- nil
 		}()
 		runtime.workerCancel = workerCancel
 		runtime.workerDone = workerDone
@@ -503,6 +501,26 @@ func buildAsyncRuntime(ctx context.Context, config renderapi.Config) (*asyncRunt
 		runtime.dispatcherDone = dispatcherDone
 	}
 	return runtime, nil
+}
+
+// An expired scheduler connection must not leave the dedicated worker server
+// indefinitely alive and unready. Each run reacquires its own leadership and
+// recovers eligible leases before accepting new work.
+func runPDFWorker(ctx context.Context, operations *operational.Registry, resourceClass string, retryDelay time.Duration, run func(context.Context) error) {
+	for ctx.Err() == nil {
+		err := run(ctx)
+		reportWorkerStop(operations, resourceClass, err)
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		timer := time.NewTimer(retryDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
 }
 
 // reportWorkerStop records a background worker's exit. A failure that is not a
