@@ -480,6 +480,10 @@ func diagramResponseFromResolved(requestID string, unit orchestration.DiagramRes
 func firstDiagramFailure(unit orchestration.DiagramResolvedUnit) string {
 	for _, diagnostic := range unit.Diagnostics {
 		if strings.TrimSpace(diagnostic.Message) != "" {
+			if location := diagnostic.SourceLocation; location != nil {
+				return fmt.Sprintf("%s:%d:%d (%s): %s", location.Path,
+					location.Start.Line, location.Start.Column, unit.Source.DiagramType, diagnostic.Message)
+			}
 			return diagnostic.Message
 		}
 	}

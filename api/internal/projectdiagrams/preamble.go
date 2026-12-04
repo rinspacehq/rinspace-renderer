@@ -13,10 +13,11 @@ const (
 )
 
 var (
-	safeColorNamePattern  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9@:_-]{0,63}$`)
-	safeColorModelPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9, ./_-]{0,63}$`)
-	safeColorSpecPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.,:+!#/ _-]{0,255}$`)
-	safeTikzControl       = regexp.MustCompile(`\\(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|mdseries|itshape|upshape|sffamily|rmfamily|ttfamily)\b`)
+	safeColorNamePattern   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9@:_-]{0,63}$`)
+	safeColorModelPattern  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9, ./_-]{0,63}$`)
+	safeColorSpecPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.,:+!#/ _-]{0,255}$`)
+	safeTikzLibraryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	safeTikzControl        = regexp.MustCompile(`\\(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|bfseries|mdseries|itshape|upshape|sffamily|rmfamily|ttfamily)\b`)
 )
 
 // collectSafeDiagramPreamble preserves declarative color configuration that
@@ -68,7 +69,7 @@ func collectSafeDiagramPreamble(files []projectcore.File, diagramType string) st
 func nextSafeDiagramPreambleCommand(source string, cursor int) (int, string, bool) {
 	bestStart := -1
 	bestCommand := ""
-	for _, command := range []string{`\definecolor`, `\providecolor`, `\colorlet`, `\tikzset`, `\tikzcdset`} {
+	for _, command := range []string{`\definecolor`, `\providecolor`, `\colorlet`, `\tikzset`, `\tikzcdset`, `\usetikzlibrary`} {
 		search := cursor
 		for search < len(source) {
 			start := indexUncommentedToken(source, search, command)
@@ -89,6 +90,20 @@ func nextSafeDiagramPreambleCommand(source string, cursor int) (int, string, boo
 }
 
 func parseSafeDiagramPreambleDeclaration(source string, start int, command string) (string, int, bool) {
+	if command == `\usetikzlibrary` {
+		group, ok := readBraceGroup(source, start+len(command))
+		if !ok {
+			return "", start + len(command), false
+		}
+		libraries := strings.Split(group.Value, ",")
+		for index, library := range libraries {
+			libraries[index] = strings.TrimSpace(library)
+			if !safeTikzLibraryPattern.MatchString(libraries[index]) {
+				return "", group.Next, false
+			}
+		}
+		return `\usetikzlibrary{` + strings.Join(libraries, ",") + "}", group.Next, true
+	}
 	if command == `\tikzset` || command == `\tikzcdset` {
 		settings, ok := readBraceGroup(source, start+len(command))
 		if !ok || !safeTikzSettings(settings.Value) {

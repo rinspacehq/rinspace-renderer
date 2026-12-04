@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBuildTeXSourceIncludesMathPackages(t *testing.T) {
@@ -204,5 +208,39 @@ func TestTightenRenderedSVGKeepsSingleHorizontalLine(t *testing.T) {
 	}
 	if height <= 0 || height > 3 {
 		t.Fatalf("expected padded non-zero line height, got viewBox %q in SVG %s", viewBox[1], got)
+	}
+}
+
+func TestRenderDiagramFallsBackFromPdfLaTeXToXeLaTeX(t *testing.T) {
+	directory := t.TempDir()
+	writeScript := func(name, source string) string {
+		file := filepath.Join(directory, name)
+		if err := os.WriteFile(file, []byte("#!/bin/sh\n"+source), 0700); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	pdf := writeScript("pdflatex", "echo '! pdfLaTeX fixture failure' >&2\nexit 1\n")
+	xe := writeScript("xelatex", "grep -q fontspec diagram.tex || exit 1\nprintf 'fixture' > diagram.pdf\n")
+	converter := writeScript("dvisvgm", `printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0L10 10"/></svg>' > "$2"`)
+	cfg := config{pdfLaTeX: pdf, xeLaTeX: xe, dvisvgm: converter, commandTimeout: time.Second}
+	result, err := renderDiagram(context.Background(), cfg, "tikzpicture", "", `\draw (0,0)--(1,1);`, "")
+	if err != nil || result.SVG == "" {
+		t.Fatalf("XeLaTeX fallback did not render: %v %#v", err, result)
+	}
+	cfg.xeLaTeX = writeScript("xelatex-failure", "echo '! XeLaTeX fixture failure' >&2\nexit 1\n")
+	_, err = renderDiagram(context.Background(), cfg, "tikzpicture", "", `\draw (0,0)--(1,1);`, "")
+	if err == nil || !strings.Contains(err.Error(), "pdfLaTeX fixture failure") || !strings.Contains(err.Error(), "XeLaTeX fixture failure") {
+		t.Fatalf("both compilation errors must survive: %v", err)
+	}
+	marker := filepath.Join(directory, "should-not-run")
+	cfg.xeLaTeX = writeScript("xelatex-cancelled", "touch '"+marker+"'\nexit 1\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := renderDiagram(ctx, cfg, "tikzpicture", "", `\draw (0,0)--(1,1);`, ""); err == nil {
+		t.Fatal("cancelled compilation succeeded")
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("cancelled request started the fallback compiler")
 	}
 }

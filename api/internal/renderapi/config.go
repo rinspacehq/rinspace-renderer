@@ -14,7 +14,7 @@ import (
 // overridable through RIN_RENDERER_RENDER_TIMEOUT_SECONDS.
 const (
 	defaultRendererVersion      = "0.1.0-dev"
-	defaultDiagramEngine        = "rin-diagram-v19-smart-cjk"
+	defaultDiagramEngine        = "rin-diagram-v20-tikz-libraries-xelatex"
 	defaultProjectArchiveSize   = int64(64 << 20)
 	defaultProjectFileCount     = 700
 	defaultProjectFileSize      = int64(16 << 20)
