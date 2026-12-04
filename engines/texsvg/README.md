@@ -4,7 +4,7 @@
 
 This is the native replacement for the legacy TeX diagram renderer. It renders supported diagram sources to SVG with:
 
-- `pdflatex` / `xelatex` (for CJK/non-ASCII fallback)
+- `pdflatex` / `xelatex` (Chinese/non-ASCII diagrams use XeLaTeX with ctex; an ordinary pdfLaTeX failure retries once with XeLaTeX within the same timeout)
 - `dvisvgm`
 - no `--shell-escape`
 

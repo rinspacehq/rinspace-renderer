@@ -503,3 +503,24 @@ func TestExtractIgnoresNonTexFiles(t *testing.T) {
 		t.Fatalf("expected asset body to remain unchanged, got %q", result.Files[0].Body)
 	}
 }
+
+func TestExtractPreservesSafeTikzLibraryDeclarations(t *testing.T) {
+	result := Extract([]projectcore.File{{Path: "main.tex", Kind: "tex", Body: `
+\usetikzlibrary{arrows.meta, decorations.markings, calc, positioning, intersections}
+% \usetikzlibrary{commented}
+\usetikzlibrary{../../private}
+\usetikzlibrary{calc,\input{private}}
+\begin{tikzpicture}\draw[postaction={decorate},decoration={markings,mark=at position .5 with {\arrow{Stealth}}}] (0,0)--(1,0);\end{tikzpicture}`}})
+	if len(result.Diagrams) != 1 {
+		t.Fatalf("expected one diagram, got %d", len(result.Diagrams))
+	}
+	source := result.Diagrams[0].RenderSource
+	if !strings.Contains(source, `\usetikzlibrary{arrows.meta,decorations.markings,calc,positioning,intersections}`) {
+		t.Fatalf("project libraries were lost: %s", source)
+	}
+	for _, blocked := range []string{"commented", "private", `\input`} {
+		if strings.Contains(source, blocked) {
+			t.Fatalf("unsafe or commented library reached diagram: %s", source)
+		}
+	}
+}

@@ -29,7 +29,7 @@ const (
 	defaultMaxDiagramBytes = 128 * 1024
 	defaultRenderTimeout   = 25 * time.Second
 	defaultCommandTimeout  = 20 * time.Second
-	defaultEngineVersion   = "rin-diagram-go-v1"
+	defaultEngineVersion   = "rin-diagram-go-v2"
 	mathWrapperVersion     = "rin-texsvg-math-display/v2"
 )
 
@@ -338,14 +338,27 @@ func renderDiagram(ctx context.Context, cfg config, kind, options, body, source 
 	pdfPath := filepath.Join(workDir, "diagram.pdf")
 	compileCtx, cancel := context.WithTimeout(ctx, cfg.commandTimeout)
 	defer cancel()
-	if err := runCommand(
+	compileErr := runCommand(
 		compileCtx,
 		compiler,
 		texCompileArgs(texPath),
 		workDir,
 		commandEnv,
-	); err != nil {
-		return diagramResponse{}, err
+	)
+	if compileErr != nil && !useXe && compileCtx.Err() == nil && cfg.xeLaTeX != "" && cfg.xeLaTeX != compiler {
+		if err := os.WriteFile(texPath, []byte(buildTeXSource(kind, bodySource, true)), 0o600); err != nil {
+			return diagramResponse{}, fmt.Errorf("write XeLaTeX fallback source: %w", err)
+		}
+		if err := os.Remove(pdfPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return diagramResponse{}, fmt.Errorf("remove failed compilation output: %w", err)
+		}
+		if err := runCommand(compileCtx, cfg.xeLaTeX, texCompileArgs(texPath), workDir, commandEnv); err != nil {
+			return diagramResponse{}, fmt.Errorf("XeLaTeX fallback: %w (first compiler: %v)", err, compileErr)
+		}
+		compileErr = nil
+	}
+	if compileErr != nil {
+		return diagramResponse{}, compileErr
 	}
 	if _, err := os.Stat(pdfPath); err != nil {
 		return diagramResponse{}, fmt.Errorf("compiled PDF not found: %w", err)
@@ -1073,7 +1086,7 @@ func buildTeXSource(kind, diagramSource string, useXe bool) string {
 	packages := []string{"amsmath", "amssymb", "mathrsfs", "tikz"}
 	packages = append(packages, packagesForDiagramKind(kind)...)
 	if useXe {
-		packages = append(packages, "fontspec")
+		packages = append(packages, "fontspec", "ctex")
 	}
 
 	seen := make(map[string]struct{}, len(packages))
@@ -1309,6 +1322,9 @@ func runCommand(ctx context.Context, command string, args []string, workdir stri
 		snippet := strings.TrimSpace(string(out))
 		if len(snippet) > 4096 {
 			snippet = snippet[len(snippet)-4096:]
+		}
+		if start := strings.Index(snippet, "\n!"); start >= 0 {
+			snippet = strings.TrimSpace(snippet[start:])
 		}
 		return fmt.Errorf("%s failed: %w: %s", command, err, snippet)
 	}
