@@ -108,6 +108,17 @@ func TestDiagramLocalDefinitionsAreNotPredeclaredTwice(t *testing.T) {
 	}
 }
 
+func TestDiagramContextRetainsRobustDeclarations(t *testing.T) {
+	got := Extract([]projectcore.File{{Path: "main.tex", Kind: "tex", Body: `\DeclareRobustCommand{\Category}[1]{\mathsf{#1}}
+\DeclareRobustCommand*{\Identity}{\operatorname{id}}
+\begin{tikzcd}\Category{A}\ar[r,"\Identity"] & B\end{tikzcd}`}}).Diagrams[0]
+	for _, expected := range []string{`\DeclareRobustCommand{\Category}[1]{\mathsf{#1}}`, `\DeclareRobustCommand*{\Identity}{\operatorname{id}}`} {
+		if !strings.Contains(got.RenderSource, expected) {
+			t.Fatalf("lost robust declaration semantics %s: %s", expected, got.RenderSource)
+		}
+	}
+}
+
 func TestDiagramContextRejectsUnsafeDefaultsAndInvalidParameters(t *testing.T) {
 	unsafe := `\write18{bad}`
 	for _, definition := range []projectcore.MathMacroDefinition{

@@ -12,6 +12,7 @@ type MathMacroDefinition struct {
 	Arguments       int
 	DefaultArgument *string
 	Starred         bool
+	Robust          bool
 }
 
 // CollectMathDefinitions is shared notation parsing for project consumers. It
@@ -77,7 +78,7 @@ func collectMathDefinitions(source string, definitions map[string]MathMacroDefin
 			continue
 		}
 		*attempts++
-		definition := MathMacroDefinition{}
+		definition := MathMacroDefinition{Robust: command == `\DeclareRobustCommand`}
 		start := skipMathWhitespace(source, cursor)
 		if start < len(source) && source[start] == '*' && command != `\def` {
 			definition.Starred = true

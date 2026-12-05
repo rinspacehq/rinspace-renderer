@@ -30,7 +30,7 @@ cd}
 	if pair.Arguments != 2 || pair.DefaultArgument == nil || *pair.DefaultArgument != `{x}` || !strings.Contains(pair.Expansion, `\Category{#2}`) {
 		t.Fatalf("lost multiline optional-argument definition: %+v", pair)
 	}
-	if got[`\Triple`].Arguments != 3 || got[`\Arrow`].Arguments != 2 || got[`\Limit`].Expansion != `\operatorname*{lim}` {
+	if got[`\Triple`].Arguments != 3 || !got[`\Triple`].Robust || got[`\Arrow`].Arguments != 2 || got[`\Limit`].Expansion != `\operatorname*{lim}` {
 		t.Fatalf("lost arity, primitive definition or operator limits: %+v", got)
 	}
 	if got[`\Joined`].Expansion != "abcd" || got[`\Percent`].Expansion != `100\%` || got[`\Existing`].Expansion != "third" {

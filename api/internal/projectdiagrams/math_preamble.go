@@ -62,15 +62,22 @@ func collectDiagramMathPreamble(macros map[string]projectcore.MathMacroDefinitio
 		// A declaration may intentionally replace an existing mathematical
 		// symbol (e.g. \P). Do not silently keep a package's different meaning.
 		definition := selected[name]
-		if definition.Arguments == 0 {
+		if definition.Arguments == 0 && !definition.Robust {
 			out.WriteString(`\def` + name + `{` + definition.Expansion + "}\n")
 		} else {
-			out.WriteString(`\providecommand{` + name + "}{}\n")
-			out.WriteString(`\renewcommand`)
+			if definition.Robust {
+				out.WriteString(`\DeclareRobustCommand`)
+			} else {
+				out.WriteString(`\providecommand{` + name + "}{}\n")
+				out.WriteString(`\renewcommand`)
+			}
 			if definition.Starred {
 				out.WriteByte('*')
 			}
-			out.WriteString(`{` + name + `}[` + strconv.Itoa(definition.Arguments) + `]`)
+			out.WriteString(`{` + name + `}`)
+			if definition.Arguments > 0 {
+				out.WriteString(`[` + strconv.Itoa(definition.Arguments) + `]`)
+			}
 			if definition.DefaultArgument != nil {
 				out.WriteString(`[` + *definition.DefaultArgument + `]`)
 			}
