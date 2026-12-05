@@ -48,6 +48,7 @@ func Extract(files []projectcore.File) Result {
 		result.Files = append(result.Files, next)
 	}
 	preambles := make(map[string]string)
+	mathMacros := projectcore.CollectMathMacros(files)
 	for index := range result.Diagrams {
 		kind := result.Diagrams[index].Type
 		preamble, ok := preambles[kind]
@@ -55,7 +56,12 @@ func Extract(files []projectcore.File) Result {
 			preamble = collectSafeDiagramPreamble(files, kind)
 			preambles[kind] = preamble
 		}
-		result.Diagrams[index].RenderSource = diagramRenderSource(preamble, result.Diagrams[index].Source)
+		diagram := &result.Diagrams[index]
+		macroPreamble := collectDiagramMathPreamble(mathMacros, diagram.Source)
+		if len(macroPreamble)+len(preamble)+1 > maxDiagramPreambleBytes {
+			macroPreamble = ""
+		}
+		diagram.RenderSource = diagramRenderSource(diagramRenderSource(macroPreamble, preamble), diagram.Source)
 	}
 	return result
 }
