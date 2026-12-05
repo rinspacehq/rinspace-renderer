@@ -158,7 +158,7 @@ func TestExtractCarriesDeclaredMathOperators(t *testing.T) {
 	for macro, want := range map[string]string{
 		`\Hom`:    `\operatorname{Hom}`,
 		`\PGL`:    `\operatorname{PGL}`,
-		`\argmax`: `\operatorname{arg\,max}`,
+		`\argmax`: `\operatorname*{arg\,max}`,
 		`\Spec`:   `\operatorname{Spec}`,
 	} {
 		if got := result.Macros[macro]; got != want {

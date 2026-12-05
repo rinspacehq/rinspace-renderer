@@ -48,7 +48,7 @@ func Extract(files []projectcore.File) Result {
 		result.Files = append(result.Files, next)
 	}
 	preambles := make(map[string]string)
-	mathMacros := projectcore.CollectMathMacros(files)
+	mathMacros := projectcore.CollectMathDefinitions(result.Files)
 	for index := range result.Diagrams {
 		kind := result.Diagrams[index].Type
 		preamble, ok := preambles[kind]

@@ -434,74 +434,16 @@ func collectReferenceMacros(files []File, jobName string) map[string]string {
 // groups such as \mathcal{E}.
 func CollectMathMacros(files []File) map[string]string {
 	macros := make(map[string]string)
-	for _, file := range files {
-		if file.Encoding == "base64" || (fileKind(file.Path) != "tex" && fileKind(file.Path) != "style") {
+	for name, definition := range CollectMathDefinitions(files) {
+		if definition.Arguments != 0 {
 			continue
 		}
-		lines := strings.Split(strings.ReplaceAll(file.Body, "\r\n", "\n"), "\n")
-		for _, line := range lines {
-			code, _ := splitLatexComment(line)
-			collectMathMacrosFromCode(code, macros)
+		value := strings.ReplaceAll(strings.ReplaceAll(definition.Expansion, "\r", " "), "\n", " ")
+		if safeMathMacroValue(value) {
+			macros[name] = value
 		}
 	}
 	return macros
-}
-
-func collectMathMacrosFromCode(code string, macros map[string]string) {
-	for index := 0; index < len(code); {
-		nextSlash := strings.IndexByte(code[index:], '\\')
-		if nextSlash < 0 {
-			return
-		}
-		index += nextSlash
-		token, next := readControlSequence(code, index)
-		if token == `\DeclareMathOperator` {
-			index = next
-			if index < len(code) && code[index] == '*' {
-				index++
-			}
-			name, afterName, ok := readMacroArgument(code, index)
-			if !ok {
-				continue
-			}
-			value, afterValue, ok := readBraceGroup(code, skipSpaces(code, afterName))
-			if !ok || !safeMathMacroValue(value) || strings.TrimSpace(value) == "" {
-				continue
-			}
-			macros[name] = `\operatorname{` + strings.TrimSpace(value) + `}`
-			index = afterValue
-			continue
-		}
-		if token != `\newcommand` && token != `\renewcommand` && token != `\providecommand` && token != `\DeclareRobustCommand` {
-			index = next
-			continue
-		}
-		cursorStart := next
-		if cursorStart < len(code) && code[cursorStart] == '*' {
-			cursorStart++
-		}
-		macro, cursor, ok := readMacroArgument(code, cursorStart)
-		if !ok {
-			index = next
-			continue
-		}
-		cursor = skipSpaces(code, cursor)
-		if cursor < len(code) && code[cursor] == '[' {
-			argumentCount, afterCount, countOK := readBracketGroup(code, cursor)
-			if !countOK || (strings.TrimSpace(argumentCount) != "" && strings.TrimSpace(argumentCount) != "0") {
-				index = next
-				continue
-			}
-			cursor = skipSpaces(code, afterCount)
-		}
-		value, afterValue, valueOK := readBraceGroup(code, cursor)
-		if valueOK && safeMathMacroValue(value) {
-			macros[macro] = value
-			index = afterValue
-			continue
-		}
-		index = next
-	}
 }
 
 func safeMathMacroValue(value string) bool {
