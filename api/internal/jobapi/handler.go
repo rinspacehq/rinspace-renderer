@@ -310,6 +310,11 @@ func (handler *Handler) submit(response http.ResponseWriter, request *http.Reque
 			return
 		}
 	}
+	sourceVisibility := strings.TrimSpace(request.FormValue("sourceVisibility"))
+	if sourceVisibility != "" && (contentKind != "markdown" || isPreview || controlProjectID == "" || controlSourceCommit == "" || controlProjectHash == "" || (sourceVisibility != "open" && sourceVisibility != "private")) {
+		writeError(response, http.StatusBadRequest, "invalid_job_request", "sourceVisibility requires a bound Markdown project")
+		return
+	}
 	documentMode := strings.TrimSpace(request.FormValue("documentMode"))
 	if documentMode == "" {
 		documentMode = "article"
@@ -377,13 +382,18 @@ func (handler *Handler) submit(response http.ResponseWriter, request *http.Reque
 		}
 		projectHash = project.Graph.ProjectHash
 	}
-	optionsDigest := sha256.Sum256([]byte(strings.Join([]string{
+	optionsFields := []string{
 		request.FormValue("entrypoint"), documentEngine, request.FormValue("options"),
 		request.FormValue("title"), request.FormValue("projectStatus"), documentMode,
 		outputKind, previewEnginePolicyID, previewImageDigest, previewContractVersion, renderProfileID,
-	}, "\x00")))
+	}
+	if sourceVisibility != "" {
+		optionsFields = append(optionsFields, sourceVisibility)
+	}
+	optionsDigest := sha256.Sum256([]byte(strings.Join(optionsFields, "\x00")))
 	requestMetadata, err := json.Marshal(map[string]any{
-		"sourceName": header.Filename, "entrypoint": request.FormValue("entrypoint"), "outputKind": outputKind,
+		"sourceVisibility": sourceVisibility,
+		"sourceName":       header.Filename, "entrypoint": request.FormValue("entrypoint"), "outputKind": outputKind,
 		"requestId": controlRequestID,
 		"options":   request.FormValue("options"), "title": request.FormValue("title"),
 		"projectStatus": request.FormValue("projectStatus"), "documentMode": documentMode,

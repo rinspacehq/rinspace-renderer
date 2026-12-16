@@ -124,6 +124,9 @@ func (executor *markdownProjectExecutor) Execute(ctx context.Context, request Pr
 		files[file.Path] = body
 	}
 	snapshot := orchestration.ProjectSnapshot{Graph: project.Graph, Files: markdownProjectFileReader{files: files}}
+	if title := projectidentity.MarkdownManifestTitle(files["rinspace.yaml"]); mode == "article" && title != "" {
+		snapshot.Graph.Options["title"] = title
+	}
 	analysis, err := executor.adapter.Analyze(ctx, snapshot, orchestration.RenderOptions{Mode: mode, Status: request.ProjectStatus})
 	if err != nil {
 		return markdownExecutionFailure("markdown.analyze.failed", "Markdown analysis failed", err)

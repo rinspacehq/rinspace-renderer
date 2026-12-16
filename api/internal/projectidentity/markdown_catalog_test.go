@@ -60,3 +60,16 @@ func TestMarkdownCatalogBookTitleIsNotAChapter(t *testing.T) {
 		}
 	}
 }
+
+func TestBookManifestTitleAndLeadingChapterHeading(t *testing.T) {
+	for _, src := range []string{"- chapter.md\n", "# Old\n\n- chapter.md\n"} {
+		archive := identityArchive(t, []identityArchiveFile{{name: "main.md", body: src}, {name: "rinspace.yaml", body: "title: New\nstatus: published\n"}, {name: "chapter.md", body: "~~~sh\n# comment\n~~~\n# Late\n"}})
+		project, err := ImportMarkdownCatalogBook("book.zip", archive, "Stale", projectcore.Limits{ArchiveMaxBytes: 1 << 20, FileMaxCount: 10, FileMaxBytes: 1 << 20})
+		if err != nil || project.Graph.Options["title"] != "New" {
+			t.Fatalf("title: %#v, %v", project.Graph.Options, err)
+		}
+		if got := project.Graph.Options["pageTitles"].(map[string]any)["chapter.md"]; got != "chapter" {
+			t.Fatalf("unexpected chapter title: %v", got)
+		}
+	}
+}

@@ -99,6 +99,14 @@ func (executor *markdownProjectExecutor) promoteRepositoryAssets(ctx context.Con
 	if raw := files["rinspace.yaml"]; len(raw) == 0 || yaml.Unmarshal(raw, &manifest) != nil {
 		return nil, markdownAssetFailure("markdown.assets.validation_failed", "Markdown repository asset validation failed.", errors.New("Markdown repository assets require a valid rinspace.yaml"))
 	}
+	// New author manifests omit access settings. Only a bound control job
+	// can supply that value. Old callers keep their original contract.
+	if request.SourceVisibility != "" {
+		if manifest.SourceVisibility != "" && manifest.SourceVisibility != request.SourceVisibility {
+			return nil, markdownAssetFailure("markdown.assets.validation_failed", "Repository visibility changed.", errors.New("source visibility mismatch"))
+		}
+		manifest.SourceVisibility = request.SourceVisibility
+	}
 	publicPromotion := manifest.Status == "published" && manifest.SourceVisibility == "open"
 	visibility = "private"
 	if publicPromotion {
