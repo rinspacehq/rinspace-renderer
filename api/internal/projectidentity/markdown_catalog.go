@@ -5,6 +5,8 @@ import (
 	"path"
 	"strings"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/rinspacehq/rinspace-renderer/api/internal/contracts"
 	"github.com/rinspacehq/rinspace-renderer/api/internal/projectcore"
 )
@@ -47,12 +49,8 @@ func ParseMarkdownCatalog(source string, files map[string][]byte) ([]MarkdownBoo
 			return nil, fmt.Errorf("main.md chapter does not exist: %s", name)
 		}
 		title := strings.TrimSuffix(path.Base(name), ".md")
-		for _, bodyLine := range strings.Split(string(body), "\n") {
-			candidate := strings.TrimSpace(bodyLine)
-			if strings.HasPrefix(candidate, "# ") {
-				title = strings.TrimSpace(strings.TrimPrefix(candidate, "# "))
-				break
-			}
+		if heading := markdownChapterTitle(string(body)); heading != "" {
+			title = heading
 		}
 		pages = append(pages, MarkdownBookPage{Path: name, ID: "rin-md-" + contracts.SHA256Hex([]byte(name))[:24], Title: title, Level: level})
 		if len(pages) > 512 {
@@ -88,10 +86,24 @@ func ImportMarkdownCatalogBook(filename string, archive []byte, title string, li
 	if err != nil {
 		return Project{}, err
 	}
-	if heading := MarkdownCatalogTitle(string(catalog)); heading != "" {
+	if name := MarkdownManifestTitle(byPath["rinspace.yaml"]); name != "" {
+		title = name
+	} else if heading := MarkdownCatalogTitle(string(catalog)); heading != "" {
 		title = heading
 	}
 	return markdownBookGraph(files, title, pages)
+}
+
+// MarkdownManifestTitle reads only display metadata. The caller owns the
+// repository binding and validates the full manifest before publication.
+func MarkdownManifestTitle(data []byte) string {
+	var manifest struct {
+		Title string `yaml:"title"`
+	}
+	if len(data) == 0 || yaml.Unmarshal(data, &manifest) != nil {
+		return ""
+	}
+	return strings.TrimSpace(manifest.Title)
 }
 
 // MarkdownCatalogTitle is used only after catalog validation. A title is metadata,
@@ -102,6 +114,21 @@ func MarkdownCatalogTitle(source string) string {
 			continue
 		}
 		if strings.HasPrefix(raw, "# ") && !strings.ContainsAny(raw, "\t\r\x00") {
+			return strings.TrimSpace(raw[2:])
+		}
+		break
+	}
+	return ""
+}
+
+// A chapter name can only be the first nonblank line. In particular,
+// never pick a shell comment in a fenced example or a later section.
+func markdownChapterTitle(source string) string {
+	for _, raw := range strings.Split(source, "\n") {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		if strings.HasPrefix(raw, "# ") {
 			return strings.TrimSpace(raw[2:])
 		}
 		break

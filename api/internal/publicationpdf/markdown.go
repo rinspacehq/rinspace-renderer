@@ -151,8 +151,12 @@ func prepareFragment(ctx context.Context, root *html.Node, chapter string, pages
 		case atom.Script, atom.Iframe, atom.Object, atom.Embed, atom.Base, atom.Link:
 			return errors.New("active element in finalized print fragment")
 		}
-		if book && root.DataAtom == atom.H1 {
-			root.DataAtom, root.Data = atom.H2, "h2"
+		if book {
+			switch root.DataAtom {
+			case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5:
+				root.Data = "h" + strconv.Itoa(int(root.Data[1]-'0')+1)
+				root.DataAtom = atom.Lookup([]byte(root.Data))
+			}
 		}
 		hasImageSource := false
 		image := ImageReference{}

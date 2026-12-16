@@ -90,6 +90,7 @@ type requestMetadata struct {
 	Options            string `json:"options"`
 	DocumentMode       string `json:"documentMode"`
 	SourceCommit       string `json:"sourceCommit,omitempty"`
+	SourceVisibility   string `json:"sourceVisibility,omitempty"`
 	ControlProjectHash string `json:"controlProjectHash,omitempty"`
 	ControlProjectID   string `json:"controlProjectId,omitempty"`
 }
@@ -398,8 +399,8 @@ func (runner *Runner) render(ctx context.Context, job jobpostgres.Job) (renderap
 		MetadataMainFile: metadata.MetadataMainFile, ActiveFile: metadata.ActiveFile,
 		ProjectStatus: metadata.ProjectStatus, MathPolicy: metadata.MathPolicy, Renderer: metadata.Renderer,
 		DocumentMode: metadata.DocumentMode, DisableMarkdownBookReuse: disableMarkdownBookReuse,
-		FragmentIDs: fragmentIDs,
-		ProjectID:   metadata.ControlProjectID, SourceCommit: metadata.SourceCommit, ControlProjectHash: metadata.ControlProjectHash,
+		FragmentIDs:      fragmentIDs,
+		SourceVisibility: metadata.SourceVisibility, ProjectID: metadata.ControlProjectID, SourceCommit: metadata.SourceCommit, ControlProjectHash: metadata.ControlProjectHash,
 	})
 	if result.Err != nil {
 		status := result.Status

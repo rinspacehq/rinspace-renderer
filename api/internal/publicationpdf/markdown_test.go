@@ -99,3 +99,15 @@ func TestMarkdownHTMLIncludesVerifiedImageAttribution(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkdownBookPrintDemotesLocalHeadingsTogether(t *testing.T) {
+	doc, err := MarkdownHTML(context.Background(), markdownBundle("<h1>Chapter</h1><h2>Section</h2><h3>Part</h3>", "<h2>Without an H1</h2>"), true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<h2>Chapter</h2>", "<h3>Section</h3>", "<h4>Part</h4>", "<h3>Without an H1</h3>"} {
+		if !strings.Contains(doc, want) {
+			t.Fatalf("missing %q", want)
+		}
+	}
+}
