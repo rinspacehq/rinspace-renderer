@@ -58,12 +58,15 @@ func (s *Server) renderLateXMLProject(ctx context.Context, project projectRender
 		return ProjectRenderResponse{}, lateXMLHTTPStatus(err), diagnosticsWithFallbackError(diagnostics, "latexml.failed", err.Error(), "latexml"), "latexml", err
 	}
 
+	// The archive may include other documents or inactive branches. Only
+	// compile diagrams which LaTeXML emitted for the selected entrypoint.
+	diagrams := extracted.ReferencedDiagrams(rendered.HTML)
 	diagramRefs := []DiagramRef{}
 	generatedArtifacts := []contracts.ArtifactReference{}
 	diagramReplacements := map[string]diagramHTMLReplacement{}
-	if len(extracted.Diagrams) > 0 {
-		items := make([]orchestration.DiagramBatchItem, len(extracted.Diagrams))
-		for index, diagram := range extracted.Diagrams {
+	if len(diagrams) > 0 {
+		items := make([]orchestration.DiagramBatchItem, len(diagrams))
+		for index, diagram := range diagrams {
 			item, itemErr := newDiagramBatchItem(diagram.Type, DiagramRequest{
 				Type: diagram.Type, Options: diagram.Options, Body: diagram.Body, Source: diagram.RenderSource,
 			}, diagram.ID, projectDiagramSourceLocation(diagram))
@@ -83,7 +86,7 @@ func (s *Server) renderLateXMLProject(ctx context.Context, project projectRender
 			return ProjectRenderResponse{}, http.StatusBadGateway, diagnosticsWithFallbackError(diagnostics, "diagram.render.failed", resolveErr.Error(), "rin-texsvg"), "rin-texsvg", resolveErr
 		}
 		for index, unit := range resolved.Units {
-			diagram := extracted.Diagrams[index]
+			diagram := diagrams[index]
 			renderedDiagram := diagramResponseFromResolved(project.RequestID, unit, s.versions())
 			diagnostics = append(diagnostics, renderedDiagram.Diagnostics...)
 			s.operations.Count("cache_requests_total", "diagram", unit.Cache.Status)
