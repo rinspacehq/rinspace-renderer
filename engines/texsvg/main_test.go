@@ -14,7 +14,7 @@ import (
 func TestBuildTeXSourceIncludesMathPackages(t *testing.T) {
 	source := buildTeXSource("tikzcd", `\begin{tikzcd}A \arrow[r, "\overset{\text{def}}{=}"] & \mathscr S\end{tikzcd}`, false)
 
-	if !strings.Contains(source, `\usepackage{amsmath,amssymb,mathrsfs,tikz,tikz-cd}`) {
+	if !strings.Contains(source, `\usepackage{amsmath,amssymb,mathrsfs,tikz,tikz-cd,mathtools}`) {
 		t.Fatalf("expected math packages in wrapper, got:\n%s", source)
 	}
 	if !strings.Contains(source, `\mathscr`) {

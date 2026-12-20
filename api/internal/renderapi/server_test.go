@@ -556,6 +556,9 @@ Before.
 A \arrow[r,color=diagramblue] & B
 \end{tikzcd}
 \end{center}
+\iffalse
+\xymatrix{\undefinedcommand}
+\fi
 After.
 \end{document}`)); err != nil {
 		t.Fatalf("write form file: %v", err)

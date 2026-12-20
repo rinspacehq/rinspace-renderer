@@ -1274,7 +1274,7 @@ func packagesForDiagramKind(kind string) []string {
 	case "tikzpicture":
 		return []string{"tikz"}
 	case "tikzcd":
-		return []string{"tikz-cd"}
+		return []string{"tikz-cd", "mathtools"}
 	case "axis":
 		return []string{"pgfplots"}
 	case "pspicture":

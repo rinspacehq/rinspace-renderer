@@ -306,6 +306,47 @@ After.`,
 	}
 }
 
+func TestExtractMixedDisplays(t *testing.T) {
+	const cd = `\begin{tikzcd}U \ar[r] & V\end{tikzcd}`
+	const xy = `\xymatrix{P \ar[d] \\ Q}`
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{"diagram first", `\[ ` + cd + ` \qquad z_i=f^2(i) \]`, `#1 \[z_i=f^2(i)\]`},
+		{"diagram last", `$$ x_0+y^3 \quad ` + xy + ` $$`, `$$x_0+y^3$$ #1`},
+		{"formula on both sides", `\[a_i ` + cd + ` b^j\]`, `\[a_i\] #1 \[b^j\]`},
+		{"two diagrams", `$$` + cd + `\qquad` + xy + `\quad t_i$$`, `#1 #2 $$t_i$$`},
+		{"formula between diagrams", `\[` + xy + ` u_k^2 ` + cd + `\]`, `#1 \[u_k^2\] #2`},
+		{"other displays", `$$x$$ Before \[` + cd + ` y_0\] After $$z$$`, `$$x$$ Before #1 \[y_0\] After $$z$$`},
+		{"outside math", `$$a$$ ` + cd + ` $$b$$`, `$$a$$ #1 $$b$$`},
+		{"commented delimiters", "% \\[\n" + cd + "\n% \\]\n", "% \\[ #1 % \\]"},
+		{"escaped opener", `\\[ ` + cd + ` b^j\]`, `\\[ #1 b^j\]`},
+		{"wrapped display", `\begin{center}\[ ` + cd + `.\] \end{center}`, `#1`},
+		{"spacing inside formula", `\[` + cd + `\,p\quad q\,\]`, `#1 \[p\quad q\]`},
+		{"comment on boundary", "\\[ x_0 % \\] \n" + cd + "% skip\n z^2 \\]", `\[x_0\] #1 \[z^2\]`},
+		{"control word boundary", `\[` + cd + `\quadruple{x}\% \]`, `#1 \[\quadruple{x}\%\]`},
+		{"escaped line break", `\[ A\\[2pt]B \quad ` + cd + `\]`, `\[A\\[2pt]B\] #1`},
+		{"mismatched", `\[` + cd + ` t_i$$`, `\[ #1 t_i$$`},
+		{"unclosed", `\[` + cd + ` t_i`, `\[ #1 t_i`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, diagrams := extractFromSource("chapter.tex", tc.input, 0)
+			if len(diagrams) != strings.Count(tc.want, "#") {
+				t.Fatalf("unexpected diagrams: %#v", diagrams)
+			}
+			for i, d := range diagrams {
+				if d.Source != cd && d.Source != xy {
+					t.Errorf("changed diagram source: %q", d.Source)
+				}
+				body = strings.ReplaceAll(body, d.Placeholder, []string{"#1", "#2"}[i])
+			}
+			if got := strings.Join(strings.Fields(body), " "); got != tc.want {
+				t.Errorf("extracted %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestExtractConsumesAlignmentEnvironmentWrapper(t *testing.T) {
 	result := Extract([]projectcore.File{{
 		Path: "main.tex",
@@ -522,5 +563,63 @@ func TestExtractPreservesSafeTikzLibraryDeclarations(t *testing.T) {
 		if strings.Contains(source, blocked) {
 			t.Fatalf("unsafe or commented library reached diagram: %s", source)
 		}
+	}
+}
+
+func TestExtractNestedDiagramDisplay(t *testing.T) {
+	const diagram = `\begin{tikzcd}[ampersand replacement=\&]A \ar[r] \& B\end{tikzcd}`
+	const display = `\[
+\begin{aligned}
+  X &\coloneqq \objects \\[2pt]
+    &= \left(
+      ` + diagram + `
+    \right).
+\end{aligned}
+\]`
+	result := Extract([]projectcore.File{
+		{Path: "main.tex", Kind: "tex", Body: `\newcommand{\objects}{\mathcal{C}}`},
+		{Path: "section.tex", Kind: "tex", Body: "Before.\n" + display + "\nAfter."},
+	})
+	if len(result.Diagrams) != 1 {
+		t.Fatalf("got %d diagrams", len(result.Diagrams))
+	}
+	d := result.Diagrams[0]
+	if d.Source != diagram || d.SourceLine != 6 || d.SourceColumn != 7 ||
+		!strings.HasSuffix(d.RenderSource, display) || !strings.Contains(d.RenderSource, `\def\objects{\mathcal{C}}`) {
+		t.Fatalf("lost diagram location or enclosing formula: %+v", d)
+	}
+	if got := strings.Join(strings.Fields(result.Files[1].Body), " "); got != "Before. "+d.Placeholder+" After." {
+		t.Fatalf("expected one intact display, got %q", got)
+	}
+}
+
+func TestReferencedDiagramsExcludesOtherFilesAndInactiveBranches(t *testing.T) {
+	result := Extract([]projectcore.File{
+		{Path: "extra.tex", Kind: "tex", Body: `\xymatrix{\unavailable}`},
+		{Path: "main.tex", Kind: "tex", Body: `\chemfig{A} \iffalse \chemfig{B} \fi \chemfig{C}`},
+	})
+	if len(result.Diagrams) != 4 {
+		t.Fatalf("got %d diagrams", len(result.Diagrams))
+	}
+	first, last := result.Diagrams[1], result.Diagrams[3]
+	body := "<p>" + first.Placeholder + "</p><p>" + last.Placeholder + "</p><p>" + last.Placeholder + "</p>"
+	got := result.ReferencedDiagrams(body)
+	if len(got) != 2 || got[0] != first || got[1] != last {
+		t.Fatalf("expected only the two referenced diagrams, got %+v", got)
+	}
+}
+
+func TestExtractGroupsNestedDiagramsWithoutLosingFollowingDisplays(t *testing.T) {
+	const left = `\xymatrix{A}`
+	const right = `\xymatrix{B}`
+	const nested = `\[\left(` + left + `\quad` + right + `\right)\]`
+	body, diagrams := extractFromSource("main.tex", nested+"\n"+left+"\n"+`$$`+right+`\quad z_i$$`, 0)
+	if len(diagrams) != 3 || diagrams[0].RenderSource != nested ||
+		diagrams[1].Source != left || diagrams[2].Source != right || diagrams[2].SourceLine != 3 {
+		t.Fatalf("unexpected diagram grouping: %+v", diagrams)
+	}
+	want := diagrams[0].Placeholder + " " + diagrams[1].Placeholder + " " + diagrams[2].Placeholder + " $$z_i$$"
+	if got := strings.Join(strings.Fields(body), " "); got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }

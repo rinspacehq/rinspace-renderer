@@ -2,6 +2,7 @@ package projectdiagrams
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -9,7 +10,9 @@ import (
 	"github.com/rinspacehq/rinspace-renderer/api/internal/projectcore"
 )
 
-const placeholderPrefix = "RINRENDERERDIAGRAMPLACEHOLDER"
+const placeholderPrefix = "RINRENDERERDIAGRAMPLACEHOLDERDIAGRAM"
+
+var placeholderPattern = regexp.MustCompile(placeholderPrefix + "[0-9]+")
 
 type Diagram struct {
 	ID           string `json:"id"`
@@ -32,6 +35,24 @@ type Layout struct {
 type Result struct {
 	Files    []projectcore.File
 	Diagrams []Diagram
+}
+
+// ReferencedDiagrams returns each visible diagram once, in extraction order.
+func (result Result) ReferencedDiagrams(html string) []Diagram {
+	if len(result.Diagrams) == 0 {
+		return nil
+	}
+	visible := make(map[string]bool)
+	for _, token := range placeholderPattern.FindAllString(html, -1) {
+		visible[token] = true
+	}
+	var used []Diagram
+	for _, diagram := range result.Diagrams {
+		if visible[diagram.Placeholder] {
+			used = append(used, diagram)
+		}
+	}
+	return used
 }
 
 func Extract(files []projectcore.File) Result {
@@ -57,35 +78,47 @@ func Extract(files []projectcore.File) Result {
 			preambles[kind] = preamble
 		}
 		diagram := &result.Diagrams[index]
-		macroPreamble := collectDiagramMathPreamble(mathMacros, diagram.Source)
+		if diagram.RenderSource == "" {
+			diagram.RenderSource = diagram.Source
+		}
+		macroPreamble := collectDiagramMathPreamble(mathMacros, diagram.RenderSource)
 		if len(macroPreamble)+len(preamble)+1 > maxDiagramPreambleBytes {
 			macroPreamble = ""
 		}
-		diagram.RenderSource = diagramRenderSource(diagramRenderSource(macroPreamble, preamble), diagram.Source)
+		diagram.RenderSource = diagramRenderSource(diagramRenderSource(macroPreamble, preamble), diagram.RenderSource)
 	}
 	return result
 }
 
 func extractFromSource(sourceFile string, source string, offset int) (string, []Diagram) {
-	var out strings.Builder
-	diagrams := make([]Diagram, 0)
-	cursor := 0
-	for cursor < len(source) {
+	var matches []parsedDiagram
+	for cursor := 0; cursor < len(source); {
 		start, token, ok := nextDiagramStart(source, cursor)
 		if !ok {
-			out.WriteString(source[cursor:])
 			break
 		}
-		parsed, ok := parseDiagramAt(source, cursor, start, token)
+		parsed, ok := parseDiagramAt(source, start, token)
 		if !ok {
-			out.WriteString(source[cursor:parsed.Next])
 			cursor = parsed.Next
 			continue
 		}
 		parsed = expandDiagramLayout(source, cursor, parsed)
+		matches = append(matches, parsed)
+		cursor = parsed.ReplaceEnd
+	}
+	matches = splitDiagramDisplays(source, matches)
 
-		id := fmt.Sprintf("diagram-%06d", offset+len(diagrams)+1)
-		placeholder := placeholderPrefix + strings.ToUpper(strings.ReplaceAll(id, "-", ""))
+	var out strings.Builder
+	diagrams := make([]Diagram, 0, len(matches))
+	cursor := 0
+	for _, parsed := range matches {
+		// A whole display may itself be centered or scaled.
+		if parsed.ReplaceStart < parsed.SourceStart && parsed.MathBefore == "" && parsed.MathAfter == "" {
+			parsed = expandDiagramLayout(source, cursor, parsed)
+		}
+		number := fmt.Sprintf("%06d", offset+len(diagrams)+1)
+		id := "diagram-" + number
+		placeholder := placeholderPrefix + number
 		line, column := sourcePosition(source, parsed.SourceStart)
 		diagrams = append(diagrams, Diagram{
 			ID:           id,
@@ -93,6 +126,7 @@ func extractFromSource(sourceFile string, source string, offset int) (string, []
 			Options:      strings.TrimSpace(parsed.Options),
 			Body:         strings.TrimSpace(parsed.Body),
 			Source:       parsed.Source,
+			RenderSource: parsed.RenderSource,
 			SourceFile:   sourceFile,
 			SourceLine:   line,
 			SourceColumn: column,
@@ -101,11 +135,14 @@ func extractFromSource(sourceFile string, source string, offset int) (string, []
 		})
 
 		out.WriteString(source[cursor:parsed.ReplaceStart])
+		out.WriteString(parsed.MathBefore)
 		out.WriteString("\n\n")
 		out.WriteString(placeholder)
 		out.WriteString("\n\n")
+		out.WriteString(parsed.MathAfter)
 		cursor = parsed.ReplaceEnd
 	}
+	out.WriteString(source[cursor:])
 	return out.String(), diagrams
 }
 
@@ -114,9 +151,12 @@ type parsedDiagram struct {
 	Options      string
 	Body         string
 	Source       string
+	RenderSource string
 	SourceStart  int
 	ReplaceStart int
 	ReplaceEnd   int
+	MathBefore   string
+	MathAfter    string
 	Next         int
 	Layout       Layout
 }
@@ -206,22 +246,22 @@ func diagramEnvironmentNameAt(source string, begin int) (string, bool) {
 	return name, ok
 }
 
-func parseDiagramAt(source string, cursor int, start int, token string) (parsedDiagram, bool) {
+func parseDiagramAt(source string, start int, token string) (parsedDiagram, bool) {
 	switch token {
 	case `\begin{`:
-		return parseEnvironmentDiagram(source, cursor, start)
+		return parseEnvironmentDiagram(source, start)
 	case `\xymatrix`:
-		return parseXyMatrixCommand(source, cursor, start)
+		return parseXyMatrixCommand(source, start)
 	case `\chemfig`:
-		return parseChemfigCommand(source, cursor, start)
+		return parseChemfigCommand(source, start)
 	case `\schemestart`:
-		return parseChemfigScheme(source, cursor, start)
+		return parseChemfigScheme(source, start)
 	default:
 		return parsedDiagram{Next: start + len(token)}, false
 	}
 }
 
-func parseEnvironmentDiagram(source string, cursor int, begin int) (parsedDiagram, bool) {
+func parseEnvironmentDiagram(source string, begin int) (parsedDiagram, bool) {
 	nameStart := begin + len(`\begin{`)
 	nameEnd := strings.IndexByte(source[nameStart:], '}')
 	if nameEnd < 0 {
@@ -241,20 +281,19 @@ func parseEnvironmentDiagram(source string, cursor int, begin int) (parsedDiagra
 		return parsedDiagram{Next: nameEnd + 1}, false
 	}
 	sourceEnd := bodyEnd + len(endToken)
-	replaceStart, replaceEnd := replaceBoundsWithDisplayMath(source, cursor, begin, sourceEnd)
 	return parsedDiagram{
 		Type:         kind,
 		Options:      options,
 		Body:         source[bodyStart:bodyEnd],
 		Source:       source[begin:sourceEnd],
 		SourceStart:  begin,
-		ReplaceStart: replaceStart,
-		ReplaceEnd:   replaceEnd,
+		ReplaceStart: begin,
+		ReplaceEnd:   sourceEnd,
 		Next:         sourceEnd,
 	}, true
 }
 
-func parseXyMatrixCommand(source string, cursor int, start int) (parsedDiagram, bool) {
+func parseXyMatrixCommand(source string, start int) (parsedDiagram, bool) {
 	index := start + len(`\xymatrix`)
 	optionsStart := index
 	for strings.HasPrefix(source[index:], "@") {
@@ -270,20 +309,19 @@ func parseXyMatrixCommand(source string, cursor int, start int) (parsedDiagram, 
 		return parsedDiagram{Next: start + len(`\xymatrix`)}, false
 	}
 	sourceEnd := group.Next
-	replaceStart, replaceEnd := replaceBoundsWithDisplayMath(source, cursor, start, sourceEnd)
 	return parsedDiagram{
 		Type:         "xymatrix",
 		Options:      options,
 		Body:         group.Value,
 		Source:       source[start:sourceEnd],
 		SourceStart:  start,
-		ReplaceStart: replaceStart,
-		ReplaceEnd:   replaceEnd,
+		ReplaceStart: start,
+		ReplaceEnd:   sourceEnd,
 		Next:         sourceEnd,
 	}, true
 }
 
-func parseChemfigCommand(source string, cursor int, start int) (parsedDiagram, bool) {
+func parseChemfigCommand(source string, start int) (parsedDiagram, bool) {
 	index := start + len(`\chemfig`)
 	options := ""
 	if group, ok := readBracketGroup(source, skipSpaces(source, index)); ok {
@@ -295,34 +333,32 @@ func parseChemfigCommand(source string, cursor int, start int) (parsedDiagram, b
 		return parsedDiagram{Next: start + len(`\chemfig`)}, false
 	}
 	sourceEnd := group.Next
-	replaceStart, replaceEnd := replaceBoundsWithDisplayMath(source, cursor, start, sourceEnd)
 	return parsedDiagram{
 		Type:         "chemfig",
 		Options:      options,
 		Body:         group.Value,
 		Source:       source[start:sourceEnd],
 		SourceStart:  start,
-		ReplaceStart: replaceStart,
-		ReplaceEnd:   replaceEnd,
+		ReplaceStart: start,
+		ReplaceEnd:   sourceEnd,
 		Next:         sourceEnd,
 	}, true
 }
 
-func parseChemfigScheme(source string, cursor int, start int) (parsedDiagram, bool) {
+func parseChemfigScheme(source string, start int) (parsedDiagram, bool) {
 	bodyStart := start + len(`\schemestart`)
 	stop := findMatchingSchemeStop(source, bodyStart)
 	if stop < 0 {
 		return parsedDiagram{Next: bodyStart}, false
 	}
 	sourceEnd := stop + len(`\schemestop`)
-	replaceStart, replaceEnd := replaceBoundsWithDisplayMath(source, cursor, start, sourceEnd)
 	return parsedDiagram{
 		Type:         "chemfig-scheme",
 		Body:         source[bodyStart:stop],
 		Source:       source[start:sourceEnd],
 		SourceStart:  start,
-		ReplaceStart: replaceStart,
-		ReplaceEnd:   replaceEnd,
+		ReplaceStart: start,
+		ReplaceEnd:   sourceEnd,
 		Next:         sourceEnd,
 	}, true
 }
@@ -844,65 +880,6 @@ func findMatchingSchemeStop(source string, start int) int {
 		cursor = stop + len(`\schemestop`)
 	}
 	return -1
-}
-
-func replaceBoundsWithDisplayMath(source string, cursor int, start int, end int) (int, int) {
-	replaceStart, wrap := displayMathOpenBefore(source, cursor, start)
-	replaceEnd := end
-	if wrap != "" {
-		if closeEnd, ok := displayMathCloseEndAfter(source, end, wrap); ok {
-			replaceEnd = closeEnd
-		}
-	}
-	return replaceStart, replaceEnd
-}
-
-func displayMathCloseEndAfter(source string, end int, wrap string) (int, bool) {
-	if closeEnd, ok := displayMathCloseAt(source, skipSpaces(source, end), wrap); ok {
-		return closeEnd, true
-	}
-	cursor := skipSpaces(source, end)
-	for cursor < len(source) && isDisplayMathTrailingPunctuation(source[cursor]) {
-		cursor = skipSpaces(source, cursor+1)
-	}
-	return displayMathCloseAt(source, cursor, wrap)
-}
-
-func displayMathCloseAt(source string, start int, wrap string) (int, bool) {
-	switch wrap {
-	case "$$":
-		if strings.HasPrefix(source[start:], "$$") {
-			return start + len("$$"), true
-		}
-	case `\[`:
-		if strings.HasPrefix(source[start:], `\]`) {
-			return start + len(`\]`), true
-		}
-	}
-	return 0, false
-}
-
-func isDisplayMathTrailingPunctuation(ch byte) bool {
-	switch ch {
-	case '.', ',', ';', ':':
-		return true
-	default:
-		return false
-	}
-}
-
-func displayMathOpenBefore(source string, cursor int, start int) (int, string) {
-	index := start
-	for index > cursor && isSpace(source[index-1]) {
-		index--
-	}
-	if index >= cursor+2 && source[index-2:index] == "$$" {
-		return index - 2, "$$"
-	}
-	if index >= cursor+2 && source[index-2:index] == `\[` {
-		return index - 2, `\[`
-	}
-	return start, ""
 }
 
 func previousNonSpaceIndex(source string, cursor int, index int) int {
